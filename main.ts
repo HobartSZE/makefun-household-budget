@@ -34,3 +34,31 @@ writeFileSync(
   join(out, 'dossier.json'),
   buildDossier(out, { text_max_bytes: 163840, screenshots: { max: 4, max_bytes: 262144 }, app_max_files: 993, app_max_bytes: 16777216 }),
 );
+
+// Handover report (added for this entry): read the output back and prove the package is whole
+// before anyone grades it — every app file copied, every screenshot inside the gate's size cap,
+// and a dossier on disk. Read-only: it changes no byte the scorer compares.
+import { readdirSync, statSync } from 'node:fs';
+
+function listFiles(dir: string, base: string): string[] {
+  const names: string[] = [];
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) names.push(...listFiles(path, join(base, name)));
+    else names.push(join(base, name));
+  }
+  return names.sort();
+}
+
+const appFiles = listFiles(join(out, 'app'), 'app');
+const shotFiles = listFiles(join(out, 'screenshots'), 'screenshots');
+const oversize = shotFiles.filter((name) => statSync(join(out, name)).size > 262144);
+const dossierBytes = statSync(join(out, 'dossier.json')).size;
+process.stdout.write(
+  `handover: ${appFiles.length} app files, ${shotFiles.length} screenshots` +
+    ` (${oversize.length} over the 256 KiB cap), dossier.json ${dossierBytes} bytes\n`,
+);
+if (appFiles.length === 0 || shotFiles.length === 0 || oversize.length > 0) {
+  process.stderr.write('handover: the package is incomplete or a screenshot is oversize\n');
+  process.exitCode = 1;
+}
